@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>음악 감정 평가 실험</title>
+
+  <!-- jsPsych core -->
+  <script src="https://unpkg.com/jspsych@7.3.4"></script>
+  <link href="https://unpkg.com/jspsych@7.3.4/css/jspsych.css" rel="stylesheet" />
+
+  <!-- plugins -->
+  <script src="https://unpkg.com/@jspsych/plugin-html-button-response@1.1.3"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-multi-choice@1.1.3"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-html-form@1.0.3"></script>
+
+  <style>
+    body {
+      max-width: 1100px;
+      margin: 0 auto;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    }
+
+    fieldset {
+      margin-bottom: 20px;
+      border: 1px dashed #a0a0a0;
+      padding: 12px 18px;
+      border-radius: 6px;
+      background: #fafafa;
+    }
+
+    legend {
+      font-weight: 600;
+      padding: 0 6px;
+    }
+
+    .radio-row {
+      margin: 3px 0;
+      font-size: 14px;
+    }
+
+    .trial-layout {
+      display: flex;
+      gap: 24px;
+      align-items: flex-start;
+      margin-top: 12px;
+    }
+
+    .left-pane {
+      flex: 1.2;
+      text-align: left;
+    }
+
+    .right-pane {
+      flex: 1;
+    }
+
+    .likert-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .likert-row span.edge-label {
+      width: 90px;
+      font-size: 12px;
+    }
+
+    .likert-row .likert-options {
+      display: flex;
+      justify-content: space-between;
+      flex: 1;
+      font-size: 12px;
+    }
+
+    .likert-row .likert-options label {
+      text-align: center;
+      flex: 1;
+    }
+
+    .top-instruction {
+      text-align: center;
+      margin-bottom: 10px;
+      border: 1px dashed #ccc;
+      padding: 10px;
+      background: #fafafa;
+      border-radius: 6px;
+    }
+
+    .jspsych-btn {
+      padding: 6px 16px;
+    }
+  </style>
+</head>
+<body></body>
+
+<script>
+  // -----------------------------
+  // 0. Google Apps Script 웹앱 URL
+  // -----------------------------
+  // ↘ 여기 따옴표 안을, 네 Apps Script 배포에서 받은 진짜 URL로 바꿔 넣기
+  const SUBMIT_URL = "https://script.google.com/macros/s/AKfycbwXovczWskZ9nifAngyhDWYkdnRgNGGRFgEFoYiGTKM9-imgznYUq-AmTrAijOyd3pn/exec";
+
+  // -----------------------------
+  // 1. jsPsych 초기화 (끝나면 시트로 전송)
+  // -----------------------------
+  const jsPsych = initJsPsych({
+    on_finish: function() {
+      const subject_id = jsPsych.randomization.randomID(10);
+      jsPsych.data.addProperties({ subject_id: subject_id });
+
+      const csv = jsPsych.data.get().csv();
+
+      fetch(SUBMIT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subject_id: subject_id,
+          csv: csv
+        })
+      });
+
+      // 참가자 브라우저로 CSV를 다운로드하지 않음
+      // jsPsych.data.get().localSave('csv', 'music_emotion_results.csv');
+    }
+  });
+
+  // -----------------------------
+  // 2. 감정 카테고리 정의
+  // -----------------------------
+  const emotionCategories = [
+    { code: "amusing",     label: "유쾌한 (amusing)" },
+    { code: "energizing",  label: "힘이 넘치는 / 기운이 솟는 (energizing/ pump-up)" },
+    { code: "joyful",      label: "즐거운 / 기쁜 (joyful/cheerful)" },
+    { code: "triumphant",  label: "승리감 있는 / 영웅적인 (triumphant/heroic)" },
+    { code: "beautiful",   label: "아름다운 (beautiful)" },
+    { code: "calm",        label: "차분한 / 편안한 / 평온한 (calm/relaxing/serene)" },
+    { code: "dreamy",      label: "몽환적인 (dreamy)" },
+    { code: "erotic",      label: "에로틱한 / 관능적인 (erotic/desirous)" },
+    { code: "scary",       label: "무서운 / 두려운 (scary/fearful)" },
+    { code: "annoying",    label: "짜증나는 (annoying)" },
+    { code: "anxious",     label: "불안한 / 긴장되는 (anxious/tense)" },
+    { code: "indignant",   label: "분노에 찬 / 반항적인 (indignant/defiant)" },
+    { code: "sad",         label: "슬픈 / 우울한 (sad/depressing)" }
+  ];
+
+  // -----------------------------
+  // 3. 78개 음악 자극 목록 생성
+  // -----------------------------
+  let stimuli = [];
+  emotionCategories.forEach(em => {
+    for (let i = 1; i <= 6; i++) {
+      stimuli.push({
+        file: `songs/${em.code}${i}.mp3`,
+        base_emotion: em.code,
+        index: i
+      });
+    }
+  });
+
+  // 참가자마다 랜덤 순서
+  stimuli = jsPsych.randomization.shuffle(stimuli);
+
+  // -----------------------------
+  // 4. 인트로 + 전공 여부
+  // -----------------------------
+  const intro = {
+    type: jsPsychHtmlButtonResponse,
+    stimulus: `
+      <h2>음악 감정 평가 실험에 오신 것을 환영합니다</h2>
+      <p>이 실험에서는 총 <strong>78개의 짧은 음악</strong>을 듣고,</p>
+      <p>각 음악이 표현하는 감정(카테고리)과 그 감정의 특성(Valence, Arousal)을 평가합니다.</p>
+      <p>모든 응답은 <strong>주관적인 판단</strong>에 따라 자유롭게 선택해 주세요.</p>
+      <p>가능하면 조용한 환경에서 헤드폰 또는 이어폰을 사용해 주시기 바랍니다.</p>
+    `,
+    choices: ['시작하기']
+  };
+
+  const major_question = {
+    type: jsPsychSurveyMultiChoice,
+    preamble: `<p>먼저, 본인의 음악 전공 여부를 알려주세요.</p>`,
+    questions: [
+      {
+        prompt: "당신은 음악을 전공하십니까?",
+        name: "major_status",
+        options: ["음악 전공자", "음악 비전공자"],
+        required: true
+      }
+    ],
+    button_label: "다음으로"
+  };
+
+  // -----------------------------
+  // 5. 한 곡당 한 화면 trial
+  // -----------------------------
+  const song_trial = {
+    type: jsPsychSurveyHtmlForm,
+    html: function() {
+      const file = jsPsych.timelineVariable('file');
+      const idx  = jsPsych.timelineVariable('index');
+
+      // 감정 카테고리 라디오 버튼
+      let categoryHTML = '';
+      emotionCategories.forEach(em => {
+        categoryHTML += `
+          <div class="radio-row">
+            <label>
+              <input type="radio" name="category" value="${em.code}" required>
+              ${em.label}
+            </label>
+          </div>
+        `;
+      });
+
+      // Valence 1~7
+      let valenceOptions = '';
+      for (let v = 1; v <= 7; v++) {
+        valenceOptions += `
+          <label>
+            <input type="radio" name="valence" value="${v}" required>
+            ${v}
+          </label>
+        `;
+      }
+
+      // Arousal 1~7
+      let arousalOptions = '';
+      for (let a = 1; a <= 7; a++) {
+        arousalOptions += `
+          <label>
+            <input type="radio" name="arousal" value="${a}" required>
+            ${a}
+          </label>
+        `;
+      }
+
+      return `
+        <div class="top-instruction">
+          <p>아래의 <strong>Play</strong> 버튼을 누르시면 음악이 재생됩니다. 필요하면 여러 번 들으실 수 있습니다.</p>
+          <button type="button"
+                  onclick="document.getElementById('audio-${idx}').play()"
+                  class="jspsych-btn">
+            Play
+          </button>
+          <audio id="audio-${idx}" src="${file}"></audio>
+        </div>
+
+        <h3 style="text-align:center; margin-top:18px;">
+          음악을 들은 후 다음의 세 문항을 읽고, 가장 적절하다고 생각되는 선택지를 하나씩 골라주세요.
+        </h3>
+
+        <div class="trial-layout">
+          <!-- 왼쪽: 카테고리 -->
+          <div class="left-pane">
+            <fieldset>
+              <legend>1. 이 음악은 ______ 감정을 표현하고 있다.</legend>
+              ${categoryHTML}
+            </fieldset>
+          </div>
+
+          <!-- 오른쪽: Valence + Arousal -->
+          <div class="right-pane">
+            <fieldset>
+              <legend>2. [Valence]</legend>
+              <p>이 음악이 표현하는 감정에 대한 설명으로 가장 적절하다고 생각되는 선택지를 골라주세요.</p>
+              <div class="likert-row">
+                <span class="edge-label">매우 부정적인</span>
+                <div class="likert-options">
+                  ${valenceOptions}
+                </div>
+                <span class="edge-label" style="text-align:right;">매우 긍정적인</span>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>3. [Arousal]</legend>
+              <p>이 음악이 담고 있는 감정에 대한 설명으로 가장 적절하다고 생각되는 선택지를 골라주세요.</p>
+              <div class="likert-row">
+                <span class="edge-label">매우 차분한</span>
+                <div class="likert-options">
+                  ${arousalOptions}
+                </div>
+                <span class="edge-label" style="text-align:right;">매우 에너지 넘치는</span>
+              </div>
+            </fieldset>
+          </div>
+        </div>
+      `;
+    },
+    button_label: "Next",
+    data: {
+      file: jsPsych.timelineVariable('file'),
+      base_emotion: jsPsych.timelineVariable('base_emotion'),
+      item_index: jsPsych.timelineVariable('index')
+    },
+    on_finish: function(data) {
+      const resp = data.response; // { category, valence, arousal }
+      data.category_code  = resp.category;
+      data.valence        = resp.valence;
+      data.arousal        = resp.arousal;
+
+      const match = emotionCategories.find(e => e.code === resp.category);
+      data.category_label = match ? match.label : null;
+    }
+  };
+
+  const song_procedure = {
+    timeline: [song_trial],
+    timeline_variables: stimuli,
+    randomize_order: false   // 이미 위에서 셔플함
+  };
+
+  // -----------------------------
+  // 6. 종료 화면
+  // -----------------------------
+  const outro = {
+    type: jsPsychHtmlButtonResponse,
+    stimulus: `
+      <h2>실험이 완료되었습니다.</h2>
+      <p>참여해 주셔서 감사합니다.</p>
+      <p>응답이 저장되었습니다.</p>
+    `,
+    choices: ['종료']
+  };
+
+  // -----------------------------
+  // 7. 전체 타임라인 실행
+  // -----------------------------
+  jsPsych.run([
+    intro,
+    major_question,
+    song_procedure,
+    outro
+  ]);
+</script>
+</html>
